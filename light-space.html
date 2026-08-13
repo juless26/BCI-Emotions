@@ -303,7 +303,9 @@
     .slider-value {
       font-size: 12px;
       color: #aaaaaa;
-      text-align: center;
+      display: flex;
+      justify-content: space-between;
+      padding: 0 2px;
     }
 
     .info-box {
@@ -534,16 +536,16 @@
       </div>
 
       <!-- SHARED CONTROLS -->
-      <div class="slider-group">
+      <div class="slider-group" id="intensitySliderGroup">
         <label class="slider-label">Intensity</label>
         <input type="range" class="slider" id="intensitySlider" min="1" max="5" value="3">
-        <div class="slider-value">- +</div>
+        <div class="slider-value"><span>−</span><span>+</span></div>
       </div>
 
-      <div class="slider-group">
+      <div class="slider-group" id="realismSliderGroup" style="display: none;">
         <label class="slider-label">Realism</label>
         <input type="range" class="slider" id="realismSlider" min="1" max="5" value="3">
-        <div class="slider-value">- +</div>
+        <div class="slider-value"><span>−</span><span>+</span></div>
       </div>
 
       <div class="send-group">
@@ -715,8 +717,12 @@
         // Show correct mode content
         if (currentMode === 'emotion') {
           document.getElementById('emotion-mode').classList.add('active');
+          document.getElementById('intensitySliderGroup').style.display = 'flex';
+          document.getElementById('realismSliderGroup').style.display = 'none';
         } else if (currentMode === 'paint') {
           document.getElementById('paint-mode').classList.add('active');
+          document.getElementById('intensitySliderGroup').style.display = 'none';
+          document.getElementById('realismSliderGroup').style.display = 'flex';
         }
 
         currentEmotion = null;
