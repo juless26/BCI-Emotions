@@ -6,6 +6,14 @@
 [functions]
   node_bundler = "esbuild"
 
+# Old prototype: called Replicate straight from the browser, always fails.
+# Point it at the working page so a stale link can never break a demo.
+[[redirects]]
+  from = "/bci-emotion-paint.html"
+  to = "/"
+  status = 301
+  force = true
+
 [[redirects]]
   from = "/"
   to = "/light-space.html"

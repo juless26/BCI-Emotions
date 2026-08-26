@@ -766,10 +766,38 @@
       });
     });
 
-    // Call Netlify serverless function for image generation
-    async function generateImageFromBackend(prompt) {
+    // Call Netlify serverless function for image generation.
+    // Netlify kills a synchronous function at 10s, so we time out at 14s,
+    // and we never assume an error body is JSON - a platform 502 is HTML.
+    const GENERATE_TIMEOUT_MS = 14000;
+
+    async function readError(response) {
+      // A Netlify timeout returns HTML, not JSON. Reading it as JSON throws
+      // its own parse error and hides the real cause, which is what used to
+      // make every failure look like a mystery.
+      let detail = '';
+      try {
+        const text = await response.text();
+        try {
+          detail = JSON.parse(text).error || '';
+        } catch (e) {
+          detail = text.replace(/<[^>]+>/g, ' ').trim().slice(0, 120);
+        }
+      } catch (e) { /* body unreadable */ }
+
+      if (response.status === 504) return detail || 'Generation timed out.';
+      if (response.status === 502) return 'Server timed out (took over 10s).';
+      if (response.status === 401 || response.status === 403) return 'Image service rejected the API key.';
+      if (response.status === 402) return 'Image service is out of credits.';
+      return detail ? `${response.status}: ${detail}` : `Server error ${response.status}`;
+    }
+
+    async function requestImage(prompt) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), GENERATE_TIMEOUT_MS);
       try {
         const response = await fetch('/.netlify/functions/generate', {
+          signal: controller.signal,
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -778,15 +806,36 @@
         });
 
         if (!response.ok) {
-          const error = await response.json();
-          throw new Error(error.error || `Server error: ${response.status}`);
+          throw new Error(await readError(response));
         }
 
         const result = await response.json();
+        if (!result.image) throw new Error('Server returned no image.');
         return result.image; // base64 data URL
       } catch (err) {
-        console.error('Backend error:', err);
+        if (err.name === 'AbortError') {
+          throw new Error('Timed out after 14s.');
+        }
         throw err;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    // One automatic retry - the usual failure is a cold start or a slow
+    // moment at the image service, and the second attempt normally lands.
+    async function generateImageFromBackend(prompt) {
+      try {
+        return await requestImage(prompt);
+      } catch (firstErr) {
+        console.warn('Generation attempt 1 failed:', firstErr.message);
+        updateStatus('Retrying...');
+        try {
+          return await requestImage(prompt);
+        } catch (secondErr) {
+          console.error('Generation attempt 2 failed:', secondErr.message);
+          throw secondErr;
+        }
       }
     }
 
@@ -798,7 +847,7 @@
         return;
       }
 
-      updateStatus('Generating image... (20-60 sec)');
+      updateStatus('Generating image...');
       document.getElementById('paintBtn').disabled = true;
 
       try {

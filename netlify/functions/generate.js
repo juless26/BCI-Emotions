@@ -47,8 +47,16 @@ exports.handler = async (event, context) => {
     const step = Math.min(5, Math.max(1, Number(realism) || 3));
     const enhancedPrompt = prompt + STYLE[step];
 
+    // Abort before Netlify's 10s synchronous-function ceiling so the caller
+    // gets a readable JSON error instead of a platform 502 with an HTML body.
+    const controller = new AbortController();
+    const abortTimer = setTimeout(() => controller.abort(), 8500);
+
     // Call Stability AI API
-    const response = await fetch('https://api.stability.ai/v1/generation/stable-diffusion-xl-1024-v1-0/text-to-image', {
+    let response;
+    try {
+      response = await fetch('https://api.stability.ai/v1/generation/stable-diffusion-xl-1024-v1-0/text-to-image', {
+      signal: controller.signal,
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -66,9 +74,21 @@ exports.handler = async (event, context) => {
         height: 1024,
         width: 1024,
         samples: 1,
-        steps: 30
+        steps: 20
       })
-    });
+      });
+    } catch (e) {
+      if (e.name === 'AbortError') {
+        return {
+          statusCode: 504,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ error: 'Image generation timed out. Please try again.' })
+        };
+      }
+      throw e;
+    } finally {
+      clearTimeout(abortTimer);
+    }
 
     const responseData = await response.json();
 
