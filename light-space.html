@@ -135,7 +135,7 @@
        Stack instead: the light space on top, the controls scrolling below. */
     @media (max-width: 760px) {
       .container { flex-direction: column; }
-      .canvas-area { flex: none; height: 44dvh; min-height: 260px; }
+      .canvas-area { flex: none; height: 34dvh; min-height: 210px; }
       .control-panel {
         width: 100%;
         flex: 1;
@@ -144,6 +144,19 @@
         border-top: 1px solid rgba(255, 255, 255, 0.1);
         padding: 18px 16px 28px;
         gap: 20px;
+      }
+      /* A soft fade pinned to the bottom edge of the scrolling controls,
+         so it is clear there is more below the fold. */
+      .control-panel::after {
+        content: '';
+        position: sticky;
+        bottom: -28px;
+        display: block;
+        flex: none;
+        min-height: 44px;
+        margin-block-start: -64px;
+        background: linear-gradient(to bottom, rgba(10,10,10,0), rgba(10,10,10,0.95));
+        pointer-events: none;
       }
     }
 
