@@ -16,12 +16,14 @@
       background: #0a0a0a;
       color: #fff;
       height: 100vh;
+      height: 100dvh;
       overflow: hidden;
     }
 
     .container {
       display: flex;
       height: 100vh;
+      height: 100dvh;
     }
 
     .canvas-area {
@@ -127,6 +129,22 @@
       font-size: 12px;
       color: #aaaaaa;
       line-height: 1.5;
+    }
+
+    /* On a phone the desktop shape (canvas + right rail) does not fit.
+       Stack instead: the light space on top, the controls scrolling below. */
+    @media (max-width: 760px) {
+      .container { flex-direction: column; }
+      .canvas-area { flex: none; height: 44dvh; min-height: 260px; }
+      .control-panel {
+        width: 100%;
+        flex: 1;
+        min-height: 0;
+        border-left: 0;
+        border-top: 1px solid rgba(255, 255, 255, 0.1);
+        padding: 18px 16px 28px;
+        gap: 20px;
+      }
     }
 
     .mode-tabs {
@@ -670,8 +688,11 @@
     let generatedImageData = null;
 
     function resizeCanvas() {
-      canvas.width = window.innerWidth - 320;
-      canvas.height = window.innerHeight;
+      /* Measure the canvas area itself so the layout can stack on small
+         screens without the drawing buffer going stale or mis-sized. */
+      const area = canvas.parentElement;
+      canvas.width = area.clientWidth || (window.innerWidth - 320);
+      canvas.height = area.clientHeight || window.innerHeight;
     }
     resizeCanvas();
     window.addEventListener('resize', resizeCanvas);
