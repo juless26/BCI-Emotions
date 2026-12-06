@@ -1,4 +1,24 @@
+// Only our own site may use this function (and the paid image API behind it).
+// Allowed: the live site, Netlify deploy previews of it, and local testing.
+function isAllowedOrigin(origin) {
+  if (!origin) return false;
+  if (origin === 'https://bci-emotion.netlify.app') return true;
+  if (/^https:\/\/[a-z0-9-]+--bci-emotion\.netlify\.app$/.test(origin)) return true;
+  if (/^http:\/\/localhost(:\d+)?$/.test(origin)) return true;
+  return false;
+}
+
 exports.handler = async (event, context) => {
+  const headers = event.headers || {};
+  const origin = headers.origin || headers.Origin;
+  if (!isAllowedOrigin(origin)) {
+    return {
+      statusCode: 403,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ error: 'Forbidden' })
+    };
+  }
+
   if (event.httpMethod !== 'POST') {
     return { statusCode: 405, body: JSON.stringify({ error: 'Method not allowed' }) };
   }
