@@ -52,30 +52,24 @@ exports.handler = async (event, context) => {
     const controller = new AbortController();
     const abortTimer = setTimeout(() => controller.abort(), 8500);
 
-    // Call Stability AI API
+    // Call Stability AI. The old v1 SDXL engine (stable-diffusion-xl-1024-v1-0)
+    // was retired and now answers 410, so this uses Stable Image Core, the
+    // model Stability lists as the successor to SDXL. It takes form data.
+    const form = new FormData();
+    form.append('prompt', enhancedPrompt);
+    form.append('aspect_ratio', '1:1');
+    form.append('output_format', 'png');
+
     let response;
     try {
-      response = await fetch('https://api.stability.ai/v1/generation/stable-diffusion-xl-1024-v1-0/text-to-image', {
-      signal: controller.signal,
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`,
-        'Accept': 'application/json'
-      },
-      body: JSON.stringify({
-        text_prompts: [
-          {
-            text: enhancedPrompt,
-            weight: 1
-          }
-        ],
-        cfg_scale: 7.0,
-        height: 1024,
-        width: 1024,
-        samples: 1,
-        steps: 20
-      })
+      response = await fetch('https://api.stability.ai/v2beta/stable-image/generate/core', {
+        signal: controller.signal,
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${apiKey}`,
+          'Accept': 'application/json'
+        },
+        body: form
       });
     } catch (e) {
       if (e.name === 'AbortError') {
@@ -97,11 +91,11 @@ exports.handler = async (event, context) => {
       throw new Error(`Stability API error: ${response.status} - ${JSON.stringify(responseData).substring(0, 200)}`);
     }
 
-    if (!responseData.artifacts || responseData.artifacts.length === 0) {
+    if (!responseData.image) {
       throw new Error('No image generated');
     }
 
-    const imageBase64 = `data:image/png;base64,${responseData.artifacts[0].base64}`;
+    const imageBase64 = `data:image/png;base64,${responseData.image}`;
 
     return {
       statusCode: 200,
