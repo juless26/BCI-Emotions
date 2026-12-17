@@ -55,9 +55,9 @@ export default async (request) => {
     return json(405, { error: 'Method not allowed' });
   }
 
-  let prompt, realism;
+  let prompt, realism, test;
   try {
-    ({ prompt, realism } = await request.json());
+    ({ prompt, realism, test } = await request.json());
   } catch {
     return json(400, { error: 'Invalid request' });
   }
@@ -68,11 +68,23 @@ export default async (request) => {
   if (!apiKey) return json(500, { error: 'COMFY_API_KEY not configured' });
 
   const step = Math.min(5, Math.max(1, Number(realism) || 3));
+
+  // Tuning option: lets a test from the site try other style wording or a
+  // Stable Diffusion 3.5 model without a new deploy. The page never sends it.
+  // Remove once the slider styles are settled.
+  const SD3_MODELS = ['sd3.5-large', 'sd3.5-large-turbo', 'sd3.5-medium', 'sd3.5-flash'];
+  const lead = test && typeof test.lead === 'string' ? test.lead : STYLE[step].lead;
+  const avoid = test && typeof test.avoid === 'string' ? test.avoid : STYLE[step].avoid;
+  const model = test && SD3_MODELS.includes(test.model) ? test.model : null;
+  const preset = test && typeof test.preset === 'string' ? test.preset
+    : (step === 5 ? 'photographic' : null);
+
   const form = new FormData();
-  form.append('prompt', STYLE[step].lead + prompt);
-  form.append('negative_prompt', STYLE[step].avoid);
+  form.append('prompt', lead + prompt);
+  if (avoid) form.append('negative_prompt', avoid);
+  if (model) form.append('model', model);
   // The service's own photographic style pushes the top step to a real photo look.
-  if (step === 5) form.append('style_preset', 'photographic');
+  if (preset) form.append('style_preset', preset);
   form.append('aspect_ratio', '1:1');
   // WebP is far smaller than PNG, so the picture reaches the page sooner.
   form.append('output_format', 'webp');
@@ -83,7 +95,8 @@ export default async (request) => {
 
   let response;
   try {
-    response = await fetch('https://stability.comfy.org/v2beta/stable-image/generate/core', {
+    const route = model ? 'sd3' : 'core';
+    response = await fetch(`https://stability.comfy.org/v2beta/stable-image/generate/${route}`, {
       method: 'POST',
       signal: controller.signal,
       headers: {
