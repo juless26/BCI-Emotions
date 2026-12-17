@@ -26,8 +26,8 @@ function json(status, data) {
 // the model kept painting realistic pictures at the abstract end.
 const STYLE = {
   1: {
-    lead: 'Abstract expressionist painting. Bold gestural brushstrokes, drips and color fields that only hint at the subject, no realistic detail. Subject: ',
-    avoid: 'photograph, photorealistic, realistic, detailed, sharp focus, 3d render, smooth shading, clear outlines',
+    lead: 'Very loose impressionist painting in the manner of late Monet and Turner. The scene dissolves into broad, hazy strokes of color and light. Forms are blurred and only suggested, but the landscape and its main subject can still be made out. Subject: ',
+    avoid: 'photograph, photorealistic, sharp focus, fine detail, crisp edges, clear outlines, 3d render, smooth shading, blocky shapes',
   },
   2: {
     lead: 'Impressionist oil painting with thick visible dabs of paint, soft blurred edges and loose shapes. Subject: ',
@@ -38,7 +38,7 @@ const STYLE = {
     avoid: 'photograph, photorealistic, 3d render',
   },
   4: {
-    lead: 'Realistic painting with natural light and fine detail. Subject: ',
+    lead: 'Highly realistic painting, close to a photograph, with natural light and fine detail. Subject: ',
     avoid: 'abstract, cartoon, flat colors, rough brushstrokes',
   },
   5: {
@@ -71,6 +71,8 @@ export default async (request) => {
   const form = new FormData();
   form.append('prompt', STYLE[step].lead + prompt);
   form.append('negative_prompt', STYLE[step].avoid);
+  // The service's own photographic style pushes the top step to a real photo look.
+  if (step === 5) form.append('style_preset', 'photographic');
   form.append('aspect_ratio', '1:1');
   // WebP is far smaller than PNG, so the picture reaches the page sooner.
   form.append('output_format', 'webp');
