@@ -29,9 +29,11 @@ exports.handler = async (event, context) => {
       return { statusCode: 400, body: JSON.stringify({ error: 'Prompt is required' }) };
     }
 
-    const apiKey = process.env.STABILITY_API_KEY;
+    // Stability's image API moved to Comfy (stability.comfy.org) and the old
+    // api.stability.ai routes now answer 410. Comfy wants its own key.
+    const apiKey = process.env.COMFY_API_KEY;
     if (!apiKey) {
-      return { statusCode: 500, body: JSON.stringify({ error: 'Stability API key not configured' }) };
+      return { statusCode: 500, body: JSON.stringify({ error: 'COMFY_API_KEY not configured' }) };
     }
 
     // Every step on the slider changes the prompt. Previously only 1-2 and 5
@@ -52,9 +54,8 @@ exports.handler = async (event, context) => {
     const controller = new AbortController();
     const abortTimer = setTimeout(() => controller.abort(), 8500);
 
-    // Call Stability AI. The old v1 SDXL engine (stable-diffusion-xl-1024-v1-0)
-    // was retired and now answers 410, so this uses Stable Image Core, the
-    // model Stability lists as the successor to SDXL. It takes form data.
+    // Stable Image Core, the successor to SDXL, served through Comfy.
+    // Same paths and form fields as Stability's own API.
     const form = new FormData();
     form.append('prompt', enhancedPrompt);
     form.append('aspect_ratio', '1:1');
@@ -62,7 +63,7 @@ exports.handler = async (event, context) => {
 
     let response;
     try {
-      response = await fetch('https://api.stability.ai/v2beta/stable-image/generate/core', {
+      response = await fetch('https://stability.comfy.org/v2beta/stable-image/generate/core', {
         signal: controller.signal,
         method: 'POST',
         headers: {
