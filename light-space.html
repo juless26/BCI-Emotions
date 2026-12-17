@@ -829,7 +829,7 @@
         return await requestImage(prompt);
       } catch (firstErr) {
         console.warn('Generation attempt 1 failed:', firstErr.message);
-        paintLabel = 'Trying again. This takes about 15 seconds';
+        paintLabel = 'Trying again';
         try {
           return await requestImage(prompt);
         } catch (secondErr) {
@@ -840,8 +840,154 @@
     }
 
     // Paint button - generates image from backend
+    // ---- Waiting for a painted picture ----------------------------------
+    // A picture takes about 12 seconds to make. Instead of a countdown, the
+    // canvas lays down an underpainting while the viewer waits: broad soft
+    // washes first, then finer strokes, in colors taken from the words the
+    // person typed. A brushstroke under the caption grows as the wait goes
+    // on. When the picture arrives, it fades in over the underpainting.
+    const PAINT_EXPECTED_MS = 15000;
+    const PAINT_PALETTES = [
+      { words: ['sunset', 'sunrise', 'dusk', 'dawn', 'evening'],
+        colors: ['#F28C38', '#F25C78', '#8E6CCF', '#2E3A6B'] },
+      { words: ['ocean', 'sea', 'beach', 'water', 'lake', 'river', 'wave', 'rain'],
+        colors: ['#1E5AA8', '#3FA7D6', '#9ED8EB', '#E8EEF2'] },
+      { words: ['forest', 'tree', 'garden', 'grass', 'hill', 'leaf', 'park', 'meadow'],
+        colors: ['#2F7D5B', '#6CC08B', '#BFE3C0', '#3A5A8C'] },
+      { words: ['night', 'star', 'moon', 'dark', 'space'],
+        colors: ['#141A44', '#2B2F77', '#6A5ACD', '#C9D3F5'] },
+      { words: ['fog', 'mist', 'cloud', 'snow', 'winter', 'storm', 'grey', 'gray'],
+        colors: ['#8C97A6', '#B8C1CC', '#E2E7EC', '#5C6B80'] },
+      { words: ['fire', 'sun', 'warm', 'summer', 'light'],
+        colors: ['#D9481F', '#F2A03D', '#F7D154', '#E8505B'] },
+      { words: ['love', 'heart', 'flower', 'rose', 'pink', 'bloom'],
+        colors: ['#E84A8A', '#F7A1C4', '#9B5DE5', '#FDE2EC'] },
+    ];
+    const PAINT_DEFAULT_COLORS = ['#3B5BDB', '#7950F2', '#E64980', '#ADB5BD', '#F76707'];
+
     let paintLabel = '';
-    let paintWaitText = '';
+    let paintWait = null;   // { start, colors, layer, size } while waiting
+    let paintReveal = null; // { start, layer } while the picture fades in
+
+    function colorsForPrompt(prompt) {
+      const text = prompt.toLowerCase();
+      const picked = [];
+      PAINT_PALETTES.forEach(p => {
+        if (p.words.some(w => text.includes(w))) picked.push(...p.colors);
+      });
+      return picked.length ? picked : PAINT_DEFAULT_COLORS;
+    }
+
+    function startPaintWait(prompt) {
+      paintLabel = 'Painting your picture';
+      paintReveal = null;
+      paintWait = {
+        start: performance.now(),
+        colors: colorsForPrompt(prompt),
+        layer: null,
+        size: 0,
+      };
+    }
+
+    function stopPaintWait(reveal) {
+      if (reveal && paintWait && paintWait.layer) {
+        paintReveal = { start: performance.now(), layer: paintWait.layer };
+      }
+      paintWait = null;
+    }
+
+    function addPaintStrokes(now) {
+      const s = paintWait.size;
+      const lc = paintWait.layer.getContext('2d');
+      const t = Math.min(1, (now - paintWait.start) / PAINT_EXPECTED_MS);
+      for (let i = 0; i < 2; i++) {
+        const colors = paintWait.colors;
+        const color = colors[Math.floor(Math.random() * colors.length)];
+        // Broad washes at the start, finer strokes as the wait goes on.
+        const width = s * (0.22 - 0.18 * t) * (0.6 + Math.random() * 0.8);
+        const len = s * (0.5 - 0.32 * t) * (0.6 + Math.random() * 0.8);
+        // Early washes lie mostly flat, like sky and ground. Later strokes turn freely.
+        const angle = (Math.random() - 0.5) * (0.5 + 2.5 * t);
+        const cx = Math.random() * s;
+        const cy = Math.random() * s;
+        const dx = Math.cos(angle) * len / 2;
+        const dy = Math.sin(angle) * len / 2;
+        const bend = (Math.random() - 0.5) * len * 0.4;
+        lc.globalAlpha = 0.05 + 0.1 * t;
+        lc.strokeStyle = color;
+        lc.lineWidth = width;
+        lc.lineCap = 'round';
+        lc.beginPath();
+        lc.moveTo(cx - dx, cy - dy);
+        lc.quadraticCurveTo(
+          cx - Math.sin(angle) * bend, cy + Math.cos(angle) * bend,
+          cx + dx, cy + dy
+        );
+        lc.stroke();
+      }
+      lc.globalAlpha = 1;
+    }
+
+    function drawPaintWait(ctx, now) {
+      const s = Math.floor(Math.min(canvas.width, canvas.height));
+      if (!paintWait.layer || paintWait.size !== s) {
+        const layer = document.createElement('canvas');
+        layer.width = s;
+        layer.height = s;
+        const lc = layer.getContext('2d');
+        lc.fillStyle = '#141414';
+        lc.fillRect(0, 0, s, s);
+        if (paintWait.layer) lc.drawImage(paintWait.layer, 0, 0, s, s);
+        paintWait.layer = layer;
+        paintWait.size = s;
+      }
+      addPaintStrokes(now);
+
+      const x = (canvas.width - s) / 2;
+      const y = (canvas.height - s) / 2;
+      ctx.drawImage(paintWait.layer, x, y);
+
+      // Darken the bottom of the square so the caption stays readable.
+      const capH = 130;
+      const grad = ctx.createLinearGradient(0, y + s - capH, 0, y + s);
+      grad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0.7)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(x, y + s - capH, s, capH);
+
+      // Caption fades in over the first second.
+      const elapsed = now - paintWait.start;
+      ctx.globalAlpha = Math.min(1, elapsed / 1000);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillStyle = '#f2f2f2';
+      ctx.font = '17px sans-serif';
+      ctx.fillText(paintLabel, canvas.width / 2, y + s - 62);
+      ctx.fillStyle = '#c4c4c4';
+      ctx.font = '13px sans-serif';
+      ctx.fillText('This takes about 15 seconds', canvas.width / 2, y + s - 40);
+
+      // A brushstroke that grows with the wait. It slows near the end
+      // and never claims to be finished before the picture arrives.
+      const progress = 1 - Math.exp(-elapsed / (PAINT_EXPECTED_MS / 2.5));
+      const trackW = s * 0.4;
+      const startX = canvas.width / 2 - trackW / 2;
+      const lineY = y + s - 22;
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
+      ctx.beginPath();
+      ctx.moveTo(startX, lineY);
+      ctx.lineTo(startX + trackW, lineY);
+      ctx.stroke();
+      ctx.strokeStyle = paintWait.colors[0];
+      ctx.beginPath();
+      ctx.moveTo(startX, lineY);
+      ctx.lineTo(startX + Math.max(1, trackW * progress), lineY);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
     document.getElementById('paintBtn').addEventListener('click', async () => {
       const prompt = document.getElementById('paintInput').value.trim();
       if (!prompt) {
@@ -849,17 +995,8 @@
         return;
       }
 
-      // A picture takes about 12 seconds, so show a running count
-      // and the viewer can see that the page is still working.
-      paintLabel = 'Painting your picture. This takes about 15 seconds';
-      const paintStart = Date.now();
-      const showPaintTime = () => {
-        const secs = Math.round((Date.now() - paintStart) / 1000);
-        paintWaitText = `${paintLabel} (${secs}s)`;
-        updateStatus(paintWaitText);
-      };
-      showPaintTime();
-      const paintTimer = setInterval(showPaintTime, 1000);
+      startPaintWait(prompt);
+      updateStatus('Painting your picture...');
       document.getElementById('paintBtn').disabled = true;
 
       try {
@@ -871,20 +1008,19 @@
           generatedImageData = img;
           currentEmotion = null;
           window.paintStyle = null;
+          stopPaintWait(true);
           updateStatus(`"${prompt}" ✓`);
         };
         img.onerror = () => {
+          stopPaintWait(false);
           updateStatus('Image failed to load');
         };
         img.src = imageDataUrl;
       } catch (err) {
-        clearInterval(paintTimer);
-        paintWaitText = '';
+        stopPaintWait(false);
         console.error('Paint error:', err);
         updateStatus('Error: ' + err.message);
       }
-      clearInterval(paintTimer);
-      paintWaitText = '';
 
       document.getElementById('paintBtn').disabled = false;
     });
@@ -2213,25 +2349,31 @@
       } else if (currentMode === 'paint') {
         ctx.fillStyle = '#000';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
+        const now = performance.now();
 
-        if (generatedImageData) {
+        if (paintWait) {
+          drawPaintWait(ctx, now);
+        } else if (generatedImageData) {
           // Realism belongs in the prompt, not here. Fading the finished image
           // by realism/5 was what made the slider look like a brightness dial.
-          ctx.globalAlpha = 1;
-
           const scale = Math.min(
             canvas.width / generatedImageData.width,
             canvas.height / generatedImageData.height
           );
-          const x = (canvas.width - generatedImageData.width * scale) / 2;
-          const y = (canvas.height - generatedImageData.height * scale) / 2;
+          const w = generatedImageData.width * scale;
+          const h = generatedImageData.height * scale;
+          const x = (canvas.width - w) / 2;
+          const y = (canvas.height - h) / 2;
 
-          ctx.drawImage(
-            generatedImageData,
-            x, y,
-            generatedImageData.width * scale,
-            generatedImageData.height * scale
-          );
+          // The new picture fades in over the underpainting it replaces.
+          let alpha = 1;
+          if (paintReveal) {
+            alpha = Math.min(1, (now - paintReveal.start) / 900);
+            ctx.drawImage(paintReveal.layer, x, y, w, h);
+            if (alpha >= 1) paintReveal = null;
+          }
+          ctx.globalAlpha = alpha;
+          ctx.drawImage(generatedImageData, x, y, w, h);
           ctx.globalAlpha = 1;
         } else {
           // Placeholder
@@ -2243,22 +2385,6 @@
           ctx.globalAlpha = 0.5;
           ctx.fillText('Describe imagery and click Paint Picture', canvas.width / 2, canvas.height / 2);
           ctx.globalAlpha = 1;
-        }
-
-        // While a picture is being made, show the wait message in the middle
-        // of the canvas, where the viewer is looking. The side panel's status
-        // line sits below the visible part of the embed.
-        if (paintWaitText) {
-          const bandH = 64;
-          const bandY = canvas.height / 2 - bandH / 2;
-          ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
-          ctx.fillRect(0, bandY, canvas.width, bandH);
-          ctx.fillStyle = '#e6e6e6';
-          ctx.font = '16px sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(paintWaitText, canvas.width / 2, canvas.height / 2);
-          ctx.textBaseline = 'alphabetic';
         }
       } else {
         ctx.fillStyle = '#000';
