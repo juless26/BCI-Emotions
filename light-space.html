@@ -841,6 +841,7 @@
 
     // Paint button - generates image from backend
     let paintLabel = '';
+    let paintWaitText = '';
     document.getElementById('paintBtn').addEventListener('click', async () => {
       const prompt = document.getElementById('paintInput').value.trim();
       if (!prompt) {
@@ -854,7 +855,8 @@
       const paintStart = Date.now();
       const showPaintTime = () => {
         const secs = Math.round((Date.now() - paintStart) / 1000);
-        updateStatus(`${paintLabel} (${secs}s)`);
+        paintWaitText = `${paintLabel} (${secs}s)`;
+        updateStatus(paintWaitText);
       };
       showPaintTime();
       const paintTimer = setInterval(showPaintTime, 1000);
@@ -877,10 +879,12 @@
         img.src = imageDataUrl;
       } catch (err) {
         clearInterval(paintTimer);
+        paintWaitText = '';
         console.error('Paint error:', err);
         updateStatus('Error: ' + err.message);
       }
       clearInterval(paintTimer);
+      paintWaitText = '';
 
       document.getElementById('paintBtn').disabled = false;
     });
@@ -2239,6 +2243,22 @@
           ctx.globalAlpha = 0.5;
           ctx.fillText('Describe imagery and click Paint Picture', canvas.width / 2, canvas.height / 2);
           ctx.globalAlpha = 1;
+        }
+
+        // While a picture is being made, show the wait message in the middle
+        // of the canvas, where the viewer is looking. The side panel's status
+        // line sits below the visible part of the embed.
+        if (paintWaitText) {
+          const bandH = 64;
+          const bandY = canvas.height / 2 - bandH / 2;
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+          ctx.fillRect(0, bandY, canvas.width, bandH);
+          ctx.fillStyle = '#e6e6e6';
+          ctx.font = '16px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(paintWaitText, canvas.width / 2, canvas.height / 2);
+          ctx.textBaseline = 'alphabetic';
         }
       } else {
         ctx.fillStyle = '#000';
