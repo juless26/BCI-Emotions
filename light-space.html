@@ -1005,8 +1005,8 @@
     // main shapes of the scene, and each stroke keeps its own color, made
     // stronger. A few small strokes go only where the picture has sharp
     // detail, so the subject can still be made out. Browns become a clear
-    // orange. Step 1 is the most abstract; step 2 uses smaller strokes.
-    // Steps 3 to 5 show the picture as it was made.
+    // orange. Step 1 is the most abstract, and each step up uses smaller
+    // strokes. Step 5 shows the painted picture as it was made.
     // Sizes are tuned for a 640px picture and scaled to the real size.
     const REPAINT_STYLES = {
       1: {
@@ -1015,9 +1015,19 @@
         detail: { r: 16, space: 0.9, len: 2.4, steps: 3, bristles: 5, alpha: 0.9, jitter: 16, edge: 28 },
       },
       2: {
+        sat: 1.35, coarseBlur: 6, fineBlur: 1.5, structBlur: 10, flat: 4,
+        big: { r: 46, space: 0.9, len: 3.2, steps: 5, bristles: 8, alpha: 0.85, jitter: 22 },
+        detail: { r: 12, space: 0.9, len: 2.2, steps: 3, bristles: 4, alpha: 0.9, jitter: 14, edge: 22 },
+      },
+      3: {
         sat: 1.35, coarseBlur: 5, fineBlur: 1.5, structBlur: 10, flat: 4,
         big: { r: 38, space: 0.9, len: 3, steps: 5, bristles: 7, alpha: 0.85, jitter: 20 },
         detail: { r: 10, space: 0.9, len: 2, steps: 3, bristles: 4, alpha: 0.9, jitter: 12, edge: 18 },
+      },
+      4: {
+        sat: 1.2, coarseBlur: 3, fineBlur: 1, structBlur: 8, flat: 4,
+        big: { r: 26, space: 0.9, len: 2.8, steps: 4, bristles: 6, alpha: 0.85, jitter: 16 },
+        detail: { r: 8, space: 0.9, len: 2, steps: 3, bristles: 3, alpha: 0.9, jitter: 10, edge: 16 },
       },
     };
 
@@ -1157,6 +1167,13 @@
       return out;
     }
 
+    // The picture as it came back, kept so the slider can redraw it.
+    let paintSource = null;
+
+    function styleForRealism(img, step) {
+      return REPAINT_STYLES[step] ? repaintAbstract(img, REPAINT_STYLES[step]) : img;
+    }
+
     document.getElementById('paintBtn').addEventListener('click', async () => {
       const prompt = document.getElementById('paintInput').value.trim();
       const paintRealism = realism;
@@ -1175,9 +1192,8 @@
         // Load the image
         const img = new Image();
         img.onload = () => {
-          generatedImageData = REPAINT_STYLES[paintRealism]
-            ? repaintAbstract(img, REPAINT_STYLES[paintRealism])
-            : img;
+          paintSource = img;
+          generatedImageData = styleForRealism(img, paintRealism);
           currentEmotion = null;
           window.paintStyle = null;
           stopPaintWait(true);
@@ -1204,11 +1220,11 @@
 
     document.getElementById('realismSlider').addEventListener('input', (e) => {
       realism = parseInt(e.target.value);
-      // There is no number label for this slider, so there is nothing to update.
-      // The style is chosen when the picture is made, so a change only shows
-      // on the next one. Say so rather than leaving it looking inert.
-      if (currentMode === 'paint' && generatedImageData) {
-        updateStatus('Realism changed. Paint again to see it.');
+      // The repaint happens in the page, so the current picture is redrawn
+      // at the new step straight away, with no new request.
+      if (paintSource && !paintWait) {
+        generatedImageData = styleForRealism(paintSource, realism);
+        paintReveal = null;
       }
     });
 

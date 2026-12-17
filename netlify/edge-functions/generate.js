@@ -20,31 +20,13 @@ function json(status, data) {
   });
 }
 
-// Each step on the Realism slider sets the style. The style goes at the
-// start of the prompt, where the model weighs it most, and a negative
-// prompt names what to avoid. A few style words on the end were not enough:
-// the model kept painting realistic pictures at the abstract end.
+// Every picture is asked for as a painterly illustration. The Realism slider
+// works in the page: steps 1 to 4 repaint the picture with brushstrokes,
+// bolder at each step down, and step 5 shows it as made. There is no
+// photograph step.
 const STYLE = {
-  1: {
-    lead: 'Very loose impressionist painting in the manner of late Monet and Turner. The scene dissolves into broad, hazy strokes of color and light. Forms are blurred and only suggested, but the landscape and its main subject can still be made out. Subject: ',
-    avoid: 'photograph, photorealistic, sharp focus, fine detail, crisp edges, clear outlines, 3d render, smooth shading, blocky shapes',
-  },
-  2: {
-    lead: 'Impressionist oil painting with thick visible dabs of paint, soft blurred edges and loose shapes. Subject: ',
-    avoid: 'photograph, photorealistic, sharp focus, fine detail, 3d render, smooth digital shading',
-  },
-  3: {
-    lead: 'Painterly illustration with visible brushwork and gentle detail. Subject: ',
-    avoid: 'photograph, photorealistic, 3d render',
-  },
-  4: {
-    lead: 'Highly realistic painting, close to a photograph, with natural light and fine detail. Subject: ',
-    avoid: 'abstract, cartoon, flat colors, rough brushstrokes',
-  },
-  5: {
-    lead: 'Photograph. Photorealistic, natural light, sharp focus, true-to-life detail. Subject: ',
-    avoid: 'painting, illustration, drawing, brushstrokes, cartoon, abstract',
-  },
+  lead: 'Painterly illustration with visible brushwork and gentle detail. Subject: ',
+  avoid: 'photograph, photorealistic, 3d render',
 };
 
 export default async (request) => {
@@ -55,9 +37,9 @@ export default async (request) => {
     return json(405, { error: 'Method not allowed' });
   }
 
-  let prompt, realism;
+  let prompt;
   try {
-    ({ prompt, realism } = await request.json());
+    ({ prompt } = await request.json());
   } catch {
     return json(400, { error: 'Invalid request' });
   }
@@ -67,13 +49,10 @@ export default async (request) => {
   const apiKey = Netlify.env.get('COMFY_API_KEY');
   if (!apiKey) return json(500, { error: 'COMFY_API_KEY not configured' });
 
-  const step = Math.min(5, Math.max(1, Number(realism) || 3));
 
   const form = new FormData();
-  form.append('prompt', STYLE[step].lead + prompt);
-  form.append('negative_prompt', STYLE[step].avoid);
-  // The service's own photographic style pushes the top step to a real photo look.
-  if (step === 5) form.append('style_preset', 'photographic');
+  form.append('prompt', STYLE.lead + prompt);
+  form.append('negative_prompt', STYLE.avoid);
   form.append('aspect_ratio', '1:1');
   // WebP is far smaller than PNG, so the picture reaches the page sooner.
   form.append('output_format', 'webp');
