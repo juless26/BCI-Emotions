@@ -878,6 +878,16 @@
       return picked.length ? picked : PAINT_DEFAULT_COLORS;
     }
 
+    // The progress stroke sits on a dark caption band, so it uses the
+    // lightest color in the palette to stay visible.
+    function brightestColor(colors) {
+      const lum = hex => {
+        const n = parseInt(hex.slice(1), 16);
+        return 0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255);
+      };
+      return colors.reduce((a, b) => (lum(b) > lum(a) ? b : a));
+    }
+
     function startPaintWait(prompt) {
       paintLabel = 'Painting your picture';
       paintReveal = null;
@@ -980,7 +990,7 @@
       ctx.moveTo(startX, lineY);
       ctx.lineTo(startX + trackW, lineY);
       ctx.stroke();
-      ctx.strokeStyle = paintWait.colors[0];
+      ctx.strokeStyle = brightestColor(paintWait.colors);
       ctx.beginPath();
       ctx.moveTo(startX, lineY);
       ctx.lineTo(startX + Math.max(1, trackW * progress), lineY);
