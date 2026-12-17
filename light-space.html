@@ -998,8 +998,92 @@
       ctx.globalAlpha = 1;
     }
 
+    // ---- Brushstroke repaint for the low Realism steps ----------------------
+    // The image models make finished, detailed pictures however the prompt is
+    // worded. So at Realism 1 and 2 the page repaints the picture itself: it
+    // samples the picture's colors and lays down strokes that follow its
+    // shapes. Step 1 uses big soft strokes, step 2 finer ones. Steps 3 to 5
+    // show the picture as it was made.
+    const REPAINT_LAYERS = {
+      1: [
+        { r: 22, blur: 10, len: 2.6, alpha: 0.75, jitter: 26 },
+        { r: 13, blur: 6, len: 2.2, alpha: 0.6, jitter: 20 },
+      ],
+      2: [
+        { r: 12, blur: 4, len: 2.4, alpha: 0.85, jitter: 18 },
+        { r: 6, blur: 2, len: 2.2, alpha: 0.75, jitter: 14 },
+      ],
+    };
+
+    function repaintWithStrokes(img, layers) {
+      const S = Math.min(1024, img.naturalWidth || img.width);
+      const k = S / 640; // stroke sizes above are tuned for a 640px picture
+      const out = document.createElement('canvas');
+      out.width = S;
+      out.height = S;
+      const oc = out.getContext('2d');
+      const src = document.createElement('canvas');
+      src.width = S;
+      src.height = S;
+      const sc = src.getContext('2d', { willReadFrequently: true });
+
+      // A soft, blurred copy underneath, so no gaps show between strokes.
+      oc.filter = `blur(${layers[0].r * 0.6 * k}px)`;
+      oc.drawImage(img, 0, 0, S, S);
+      oc.filter = 'none';
+      oc.lineCap = 'round';
+
+      layers.forEach(L => {
+        const r = L.r * k;
+        sc.filter = `blur(${L.blur * k}px)`;
+        sc.drawImage(img, 0, 0, S, S);
+        sc.filter = 'none';
+        const d = sc.getImageData(0, 0, S, S).data;
+        const clamp = v => Math.max(0, Math.min(S - 1, v | 0));
+        const idx = (x, y) => (clamp(y) * S + clamp(x)) * 4;
+        const lum = (x, y) => {
+          const i = idx(x, y);
+          return 0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2];
+        };
+
+        const pts = [];
+        for (let y = 0; y < S; y += r * 0.7) {
+          for (let x = 0; x < S; x += r * 0.7) {
+            pts.push([x + (Math.random() - 0.5) * r, y + (Math.random() - 0.5) * r]);
+          }
+        }
+        pts.sort(() => Math.random() - 0.5);
+
+        pts.forEach(([x, y]) => {
+          const gx = lum(x + 2, y) - lum(x - 2, y);
+          const gy = lum(x, y + 2) - lum(x, y - 2);
+          // Strokes run along edges, not across them. Flat areas get
+          // mostly level dabs, like a painted sky or sea.
+          let a = Math.hypot(gx, gy) < 4
+            ? (Math.random() - 0.5) * 0.6
+            : Math.atan2(gy, gx) + Math.PI / 2;
+          a += (Math.random() - 0.5) * 0.4;
+          const len = r * L.len * (0.7 + Math.random() * 0.6);
+          const i = idx(x, y);
+          const j = () => (Math.random() - 0.5) * L.jitter;
+          oc.strokeStyle = `rgb(${d[i] + j()},${d[i + 1] + j()},${d[i + 2] + j()})`;
+          oc.globalAlpha = L.alpha;
+          oc.lineWidth = r * (0.8 + Math.random() * 0.4);
+          const dx = Math.cos(a) * len / 2;
+          const dy = Math.sin(a) * len / 2;
+          oc.beginPath();
+          oc.moveTo(x - dx, y - dy);
+          oc.lineTo(x + dx, y + dy);
+          oc.stroke();
+        });
+      });
+      oc.globalAlpha = 1;
+      return out;
+    }
+
     document.getElementById('paintBtn').addEventListener('click', async () => {
       const prompt = document.getElementById('paintInput').value.trim();
+      const paintRealism = realism;
       if (!prompt) {
         updateStatus('Describe imagery...');
         return;
@@ -1015,7 +1099,9 @@
         // Load the image
         const img = new Image();
         img.onload = () => {
-          generatedImageData = img;
+          generatedImageData = REPAINT_LAYERS[paintRealism]
+            ? repaintWithStrokes(img, REPAINT_LAYERS[paintRealism])
+            : img;
           currentEmotion = null;
           window.paintStyle = null;
           stopPaintWait(true);
@@ -1038,12 +1124,11 @@
     // Sliders
     document.getElementById('intensitySlider').addEventListener('input', (e) => {
       intensity = parseInt(e.target.value);
-      document.getElementById('intensityValue').textContent = intensity;
     });
 
     document.getElementById('realismSlider').addEventListener('input', (e) => {
       realism = parseInt(e.target.value);
-      document.getElementById('realismValue').textContent = realism;
+      // There is no number label for this slider, so there is nothing to update.
       // The style is chosen when the picture is made, so a change only shows
       // on the next one. Say so rather than leaving it looking inert.
       if (currentMode === 'paint' && generatedImageData) {
