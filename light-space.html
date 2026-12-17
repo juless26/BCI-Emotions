@@ -998,84 +998,160 @@
       ctx.globalAlpha = 1;
     }
 
-    // ---- Brushstroke repaint for the low Realism steps ----------------------
+    // ---- Abstract repaint for the low Realism steps -------------------------
     // The image models make finished, detailed pictures however the prompt is
-    // worded. So at Realism 1 and 2 the page repaints the picture itself: it
-    // samples the picture's colors and lays down strokes that follow its
-    // shapes. Step 1 uses big soft strokes, step 2 finer ones. Steps 3 to 5
-    // show the picture as it was made.
-    const REPAINT_LAYERS = {
-      1: [
-        { r: 22, blur: 10, len: 2.6, alpha: 0.75, jitter: 26 },
-        { r: 13, blur: 6, len: 2.2, alpha: 0.6, jitter: 20 },
-      ],
-      2: [
-        { r: 12, blur: 4, len: 2.4, alpha: 0.85, jitter: 18 },
-        { r: 6, blur: 2, len: 2.2, alpha: 0.75, jitter: 14 },
-      ],
+    // worded. So at Realism 1 and 2 the page repaints the picture itself as an
+    // abstract landscape. Wide strokes made of fine bristle lines follow the
+    // main shapes of the scene, and each stroke keeps its own color, made
+    // stronger. A few small strokes go only where the picture has sharp
+    // detail, so the subject can still be made out. Browns become a clear
+    // orange. Step 1 is the most abstract; step 2 uses smaller strokes.
+    // Steps 3 to 5 show the picture as it was made.
+    // Sizes are tuned for a 640px picture and scaled to the real size.
+    const REPAINT_STYLES = {
+      1: {
+        sat: 1.45, coarseBlur: 8, fineBlur: 2, structBlur: 12, flat: 4,
+        big: { r: 60, space: 0.85, len: 3.4, steps: 6, bristles: 10, alpha: 0.85, jitter: 24 },
+        detail: { r: 16, space: 0.9, len: 2.4, steps: 3, bristles: 5, alpha: 0.9, jitter: 16, edge: 28 },
+      },
+      2: {
+        sat: 1.35, coarseBlur: 5, fineBlur: 1.5, structBlur: 10, flat: 4,
+        big: { r: 38, space: 0.9, len: 3, steps: 5, bristles: 7, alpha: 0.85, jitter: 20 },
+        detail: { r: 10, space: 0.9, len: 2, steps: 3, bristles: 4, alpha: 0.9, jitter: 12, edge: 18 },
+      },
     };
 
-    function repaintWithStrokes(img, layers) {
+    // Stronger color, and any brown turned into a clear orange.
+    function treatColor([r, g, b], sat) {
+      r /= 255; g /= 255; b /= 255;
+      const mx = Math.max(r, g, b), mn = Math.min(r, g, b), dd = mx - mn;
+      let h = 0, s = 0, l = (mx + mn) / 2;
+      if (dd) {
+        s = l > 0.5 ? dd / (2 - mx - mn) : dd / (mx + mn);
+        h = mx === r ? (g - b) / dd + (g < b ? 6 : 0) : mx === g ? (b - r) / dd + 2 : (r - g) / dd + 4;
+        h *= 60;
+      }
+      s = Math.min(1, s * sat);
+      if (h >= 10 && h <= 50 && l < 0.55 && s > 0.15) {
+        l = Math.max(l, 0.58);
+        s = Math.max(s, 0.75);
+        h = Math.max(h, 22);
+      }
+      const f = n => {
+        const k = (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+        return (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))) * 255;
+      };
+      return [f(0), f(8), f(4)];
+    }
+
+    function repaintAbstract(img, style) {
       const S = Math.min(1024, img.naturalWidth || img.width);
-      const k = S / 640; // stroke sizes above are tuned for a 640px picture
+      const k = S / 640;
+      const read = blur => {
+        const c = document.createElement('canvas');
+        c.width = S;
+        c.height = S;
+        const x = c.getContext('2d', { willReadFrequently: true });
+        x.filter = `blur(${blur * k}px)`;
+        x.drawImage(img, 0, 0, S, S);
+        x.filter = 'none';
+        return x.getImageData(0, 0, S, S).data;
+      };
+      const coarse = read(style.coarseBlur);
+      const fine = read(style.fineBlur);
+      const struct = read(style.structBlur);
+      const at = (d, x, y) => {
+        x = Math.max(0, Math.min(S - 1, x | 0));
+        y = Math.max(0, Math.min(S - 1, y | 0));
+        const i = (y * S + x) * 4;
+        return [d[i], d[i + 1], d[i + 2]];
+      };
+      const lum = (d, x, y) => {
+        const c = at(d, x, y);
+        return 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+      };
+
       const out = document.createElement('canvas');
       out.width = S;
       out.height = S;
       const oc = out.getContext('2d');
-      const src = document.createElement('canvas');
-      src.width = S;
-      src.height = S;
-      const sc = src.getContext('2d', { willReadFrequently: true });
 
-      // A soft, blurred copy underneath, so no gaps show between strokes.
-      oc.filter = `blur(${layers[0].r * 0.6 * k}px)`;
+      // A soft, color-treated copy underneath, so no gaps show between strokes.
+      oc.filter = `blur(${style.coarseBlur * 1.5 * k}px)`;
       oc.drawImage(img, 0, 0, S, S);
       oc.filter = 'none';
-      oc.lineCap = 'round';
+      const base = oc.getImageData(0, 0, S, S);
+      for (let i = 0; i < base.data.length; i += 4) {
+        const c = treatColor([base.data[i], base.data[i + 1], base.data[i + 2]], style.sat);
+        base.data[i] = c[0];
+        base.data[i + 1] = c[1];
+        base.data[i + 2] = c[2];
+      }
+      oc.putImageData(base, 0, 0);
 
-      layers.forEach(L => {
+      const edge = (x, y) => {
+        const e = 3 * k;
+        return Math.hypot(lum(fine, x + e, y) - lum(fine, x - e, y), lum(fine, x, y + e) - lum(fine, x, y - e));
+      };
+      // Strokes run along the scene's shapes. Flat areas get level strokes.
+      const dir = (x, y) => {
+        const e = 8 * k;
+        const gx = lum(struct, x + e, y) - lum(struct, x - e, y);
+        const gy = lum(struct, x, y + e) - lum(struct, x, y - e);
+        return Math.hypot(gx, gy) < style.flat
+          ? (Math.random() - 0.5) * 0.5
+          : Math.atan2(gy, gx) + Math.PI / 2;
+      };
+
+      const stroke = (x0, y0, L, src) => {
         const r = L.r * k;
-        sc.filter = `blur(${L.blur * k}px)`;
-        sc.drawImage(img, 0, 0, S, S);
-        sc.filter = 'none';
-        const d = sc.getImageData(0, 0, S, S).data;
-        const clamp = v => Math.max(0, Math.min(S - 1, v | 0));
-        const idx = (x, y) => (clamp(y) * S + clamp(x)) * 4;
-        const lum = (x, y) => {
-          const i = idx(x, y);
-          return 0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2];
-        };
+        const c = treatColor(at(src, x0, y0), style.sat);
+        const path = [[x0, y0]];
+        let x = x0, y = y0, a = dir(x, y) + (Math.random() - 0.5) * 0.5;
+        const seg = r * L.len / L.steps;
+        for (let i = 0; i < L.steps; i++) {
+          let na = dir(x, y);
+          if (Math.cos(na - a) < 0) na += Math.PI;
+          a = a * 0.7 + na * 0.3;
+          x += Math.cos(a) * seg;
+          y += Math.sin(a) * seg;
+          path.push([x, y]);
+        }
+        // Each stroke is a band of fine bristle lines, so it reads as paint.
+        for (let b = 0; b < L.bristles; b++) {
+          const off = (b / (L.bristles - 1) - 0.5) * r;
+          const j = (Math.random() - 0.5) * L.jitter;
+          oc.strokeStyle = `rgb(${c[0] + j},${c[1] + j},${c[2] + j})`;
+          oc.globalAlpha = L.alpha * (0.7 + Math.random() * 0.3);
+          oc.lineWidth = r / L.bristles * 1.6;
+          oc.lineCap = 'round';
+          oc.beginPath();
+          path.forEach(([px, py], n) => {
+            const n2 = Math.min(n, path.length - 2);
+            const ax = path[n2 + 1][0] - path[n2][0];
+            const ay = path[n2 + 1][1] - path[n2][1];
+            const len = Math.hypot(ax, ay) || 1;
+            const X = px - ay / len * off;
+            const Y = py + ax / len * off;
+            if (n) oc.lineTo(X, Y); else oc.moveTo(X, Y);
+          });
+          oc.stroke();
+        }
+      };
 
-        const pts = [];
-        for (let y = 0; y < S; y += r * 0.7) {
-          for (let x = 0; x < S; x += r * 0.7) {
+      const grid = L => {
+        const r = L.r * k, pts = [];
+        for (let y = 0; y < S; y += r * L.space) {
+          for (let x = 0; x < S; x += r * L.space) {
             pts.push([x + (Math.random() - 0.5) * r, y + (Math.random() - 0.5) * r]);
           }
         }
-        pts.sort(() => Math.random() - 0.5);
+        return pts.sort(() => Math.random() - 0.5);
+      };
 
-        pts.forEach(([x, y]) => {
-          const gx = lum(x + 2, y) - lum(x - 2, y);
-          const gy = lum(x, y + 2) - lum(x, y - 2);
-          // Strokes run along edges, not across them. Flat areas get
-          // mostly level dabs, like a painted sky or sea.
-          let a = Math.hypot(gx, gy) < 4
-            ? (Math.random() - 0.5) * 0.6
-            : Math.atan2(gy, gx) + Math.PI / 2;
-          a += (Math.random() - 0.5) * 0.4;
-          const len = r * L.len * (0.7 + Math.random() * 0.6);
-          const i = idx(x, y);
-          const j = () => (Math.random() - 0.5) * L.jitter;
-          oc.strokeStyle = `rgb(${d[i] + j()},${d[i + 1] + j()},${d[i + 2] + j()})`;
-          oc.globalAlpha = L.alpha;
-          oc.lineWidth = r * (0.8 + Math.random() * 0.4);
-          const dx = Math.cos(a) * len / 2;
-          const dy = Math.sin(a) * len / 2;
-          oc.beginPath();
-          oc.moveTo(x - dx, y - dy);
-          oc.lineTo(x + dx, y + dy);
-          oc.stroke();
-        });
+      grid(style.big).forEach(([x, y]) => stroke(x, y, style.big, coarse));
+      grid(style.detail).forEach(([x, y]) => {
+        if (edge(x, y) > style.detail.edge) stroke(x, y, style.detail, fine);
       });
       oc.globalAlpha = 1;
       return out;
@@ -1099,8 +1175,8 @@
         // Load the image
         const img = new Image();
         img.onload = () => {
-          generatedImageData = REPAINT_LAYERS[paintRealism]
-            ? repaintWithStrokes(img, REPAINT_LAYERS[paintRealism])
+          generatedImageData = REPAINT_STYLES[paintRealism]
+            ? repaintAbstract(img, REPAINT_STYLES[paintRealism])
             : img;
           currentEmotion = null;
           window.paintStyle = null;
