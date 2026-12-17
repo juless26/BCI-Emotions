@@ -20,13 +20,31 @@ function json(status, data) {
   });
 }
 
-// Every step on the Realism slider changes the prompt.
+// Each step on the Realism slider sets the style. The style goes at the
+// start of the prompt, where the model weighs it most, and a negative
+// prompt names what to avoid. A few style words on the end were not enough:
+// the model kept painting realistic pictures at the abstract end.
 const STYLE = {
-  1: ', loose expressive oil painting, heavy visible brushstrokes, abstract, painterly',
-  2: ', impressionistic painting, soft edges, artistic interpretation',
-  3: ', stylised illustration, painterly light, gentle detail',
-  4: ', naturalistic rendering, photographic lighting, fine detail',
-  5: ', photorealistic, highly detailed, professional photography, sharp focus',
+  1: {
+    lead: 'Abstract expressionist painting. Bold gestural brushstrokes, drips and color fields that only hint at the subject, no realistic detail. Subject: ',
+    avoid: 'photograph, photorealistic, realistic, detailed, sharp focus, 3d render, smooth shading, clear outlines',
+  },
+  2: {
+    lead: 'Impressionist oil painting with thick visible dabs of paint, soft blurred edges and loose shapes. Subject: ',
+    avoid: 'photograph, photorealistic, sharp focus, fine detail, 3d render, smooth digital shading',
+  },
+  3: {
+    lead: 'Painterly illustration with visible brushwork and gentle detail. Subject: ',
+    avoid: 'photograph, photorealistic, 3d render',
+  },
+  4: {
+    lead: 'Realistic painting with natural light and fine detail. Subject: ',
+    avoid: 'abstract, cartoon, flat colors, rough brushstrokes',
+  },
+  5: {
+    lead: 'Photograph. Photorealistic, natural light, sharp focus, true-to-life detail. Subject: ',
+    avoid: 'painting, illustration, drawing, brushstrokes, cartoon, abstract',
+  },
 };
 
 export default async (request) => {
@@ -51,7 +69,8 @@ export default async (request) => {
 
   const step = Math.min(5, Math.max(1, Number(realism) || 3));
   const form = new FormData();
-  form.append('prompt', prompt + STYLE[step]);
+  form.append('prompt', STYLE[step].lead + prompt);
+  form.append('negative_prompt', STYLE[step].avoid);
   form.append('aspect_ratio', '1:1');
   // WebP is far smaller than PNG, so the picture reaches the page sooner.
   form.append('output_format', 'webp');
