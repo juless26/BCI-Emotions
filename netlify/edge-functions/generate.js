@@ -53,7 +53,8 @@ export default async (request) => {
   const form = new FormData();
   form.append('prompt', prompt + STYLE[step]);
   form.append('aspect_ratio', '1:1');
-  form.append('output_format', 'png');
+  // WebP is far smaller than PNG, so the picture reaches the page sooner.
+  form.append('output_format', 'webp');
 
   // Stop at 35s so the page gets a readable error before the 40s edge limit.
   const controller = new AbortController();
@@ -89,7 +90,7 @@ export default async (request) => {
   try { data = JSON.parse(text); } catch { data = {}; }
   if (!data.image) return json(502, { error: 'No image generated' });
 
-  return json(200, { image: `data:image/png;base64,${data.image}` });
+  return json(200, { image: `data:image/webp;base64,${data.image}` });
 };
 
 export const config = { path: '/api/generate' };

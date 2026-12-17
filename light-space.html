@@ -829,7 +829,7 @@
         return await requestImage(prompt);
       } catch (firstErr) {
         console.warn('Generation attempt 1 failed:', firstErr.message);
-        updateStatus('Retrying...');
+        paintLabel = 'Trying again. This takes about 15 seconds';
         try {
           return await requestImage(prompt);
         } catch (secondErr) {
@@ -840,6 +840,7 @@
     }
 
     // Paint button - generates image from backend
+    let paintLabel = '';
     document.getElementById('paintBtn').addEventListener('click', async () => {
       const prompt = document.getElementById('paintInput').value.trim();
       if (!prompt) {
@@ -847,7 +848,16 @@
         return;
       }
 
-      updateStatus('Generating image...');
+      // A picture takes about 12 seconds, so show a running count
+      // and the viewer can see that the page is still working.
+      paintLabel = 'Painting your picture. This takes about 15 seconds';
+      const paintStart = Date.now();
+      const showPaintTime = () => {
+        const secs = Math.round((Date.now() - paintStart) / 1000);
+        updateStatus(`${paintLabel} (${secs}s)`);
+      };
+      showPaintTime();
+      const paintTimer = setInterval(showPaintTime, 1000);
       document.getElementById('paintBtn').disabled = true;
 
       try {
@@ -866,9 +876,11 @@
         };
         img.src = imageDataUrl;
       } catch (err) {
+        clearInterval(paintTimer);
         console.error('Paint error:', err);
         updateStatus('Error: ' + err.message);
       }
+      clearInterval(paintTimer);
 
       document.getElementById('paintBtn').disabled = false;
     });
