@@ -766,10 +766,10 @@
       });
     });
 
-    // Call Netlify serverless function for image generation.
-    // Netlify kills a synchronous function at 10s, so we time out at 14s,
+    // Call the Netlify edge function for image generation (/api/generate).
+    // It may wait up to 40s for the image, so we time out at 40s,
     // and we never assume an error body is JSON - a platform 502 is HTML.
-    const GENERATE_TIMEOUT_MS = 14000;
+    const GENERATE_TIMEOUT_MS = 40000;
 
     async function readError(response) {
       // A Netlify timeout returns HTML, not JSON. Reading it as JSON throws
@@ -796,7 +796,7 @@
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), GENERATE_TIMEOUT_MS);
       try {
-        const response = await fetch('/.netlify/functions/generate', {
+        const response = await fetch('/api/generate', {
           signal: controller.signal,
           method: 'POST',
           headers: {
@@ -814,7 +814,7 @@
         return result.image; // base64 data URL
       } catch (err) {
         if (err.name === 'AbortError') {
-          throw new Error('Timed out after 14s.');
+          throw new Error('Timed out after 40s.');
         }
         throw err;
       } finally {
